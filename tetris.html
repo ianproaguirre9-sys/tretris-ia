@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Tetris</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --panel: #14141c;
+    --border: #2a2a3a;
+    --text: #e8e8f0;
+    --dim: #7a7a8f;
+    --accent: #ff2e88;
+    --good: #2eff9c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Cascadia Code", "Consolas", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100vh;
+    padding: 12px;
+    user-select: none;
+  }
+  h1 {
+    position: relative; z-index: 1;
+    font-size: 18px; letter-spacing: 4px; color: var(--accent); margin-bottom: 8px;
+  }
+  h1 span { color: var(--dim); font-size: 11px; letter-spacing: 1px; }
+  #layout {
+    position: relative;
+    z-index: 1;
+    display: flex; gap: 12px; align-items: flex-start;
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  .panel h2 {
+    font-size: 10px; letter-spacing: 2px; color: var(--dim);
+    margin-bottom: 6px; font-weight: normal;
+  }
+  canvas { display: block; border-radius: 4px; background: #06060a; }
+  #board-canvas { box-shadow: 0 0 24px rgba(255,46,136,0.15); }
+  .stat { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; min-width: 160px; }
+  .stat b { color: var(--good); }
+  #cheat-panel { display: none; margin-top: 12px; }
+  #cheat-panel.open { display: block; }
+  .cheat-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; padding: 4px 0; gap: 8px; cursor: pointer;
+  }
+  .cheat-row:hover .lbl { color: var(--accent); }
+  .cheat-row .lbl { color: var(--text); }
+  .cheat-row.active .lbl { color: var(--accent); }
+  .cheat-row.active .state { color: var(--good); }
+  .state { color: var(--dim); font-size: 10px; min-width: 44px; text-align: right; }
+  .cheat-row input[type=range] { width: 90px; accent-color: var(--accent); }
+  #piece-pick { display: none; flex-wrap: wrap; gap: 4px; margin-top: 8px; max-width: 230px; }
+  #piece-pick.open { display: flex; }
+  .ppick {
+    width: 30px; height: 30px; cursor: pointer; opacity: 0.85;
+    border: 1px solid var(--border); border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: bold;
+  }
+  .ppick:hover { opacity: 1; border-color: var(--accent); }
+  .ppick.sel { outline: 2px solid var(--good); }
+  #hint {
+    position: relative; z-index: 1;
+    font-size: 11px; color: var(--dim); margin-top: 10px; line-height: 1.8; max-width: 560px; text-align: center;
+  }
+  #hint kbd {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 3px; padding: 0 5px; font-size: 10px;
+  }
+  #toast {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    background: var(--panel); border: 1px solid var(--accent);
+    color: var(--accent); font-size: 12px; padding: 6px 14px;
+    border-radius: 6px; opacity: 0; transition: opacity 0.3s;
+    pointer-events: none; z-index: 10;
+  }
+  #toast.show { opacity: 1; }
+  #gameover {
+    position: fixed; inset: 0; background: rgba(0,0,0,0.85);
+    display: none; align-items: center; justify-content: center;
+    flex-direction: column; gap: 12px; z-index: 5;
+  }
+  #gameover.show { display: flex; }
+  #gameover .big { font-size: 28px; color: var(--accent); letter-spacing: 6px; }
+  #gameover p { color: var(--dim); font-size: 13px; }
+  /* === TEMA NAVIDEÑO === */
+  #candy {
+    position: fixed; top: 0; left: 0; right: 0; height: 8px; z-index: 8;
+    background: repeating-linear-gradient(45deg,
+      #e43f4e 0 12px, #ffffff 12px 24px, #1fa85a 24px 36px, #ffffff 36px 48px);
+  }
+  #snow { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+</style>
+</head>
+<body>
+<h1>TETRIS</h1>
+<div id="layout">
+  <div class="panel" style="display:flex; gap:10px;">
+    <div>
+      <h2>HOLD <span id="hold-mod" style="color:var(--accent)"></span></h2>
+      <canvas id="hold-canvas" width="90" height="90"></canvas>
+    </div>
+    <div>
+      <h2>PIEZA</h2>
+      <canvas id="board-canvas" width="260" height="520"></canvas>
+    </div>
+    <div>
+      <h2>SIGUIENTES</h2>
+      <canvas id="next-canvas" width="90" height="360"></canvas>
+    </div>
+  </div>
+  <div style="width: 250px;">
+    <div class="panel" style="margin-bottom:12px">
+      <h2>ESTADO</h2>
+      <div class="stat"><span>Puntos</span><b id="score">0</b></div>
+      <div class="stat"><span>Líneas</span><b id="lines">0</b></div>
+      <div class="stat"><span>Nivel</span><b id="level">1</b></div>
+      <div class="stat"><span>Record</span><b id="best">0</b></div>
+    </div>
+    <div class="panel" id="cheat-panel">
+      <h2>CHEATS <span style="color:var(--accent)">(C para abrir/cerrar)</span></h2>
+      <div class="cheat-row" id="row-god"><span class="lbl">GOD MODE (no pierdes)</span><span class="state">OFF</span></div>
+      <div class="cheat-row" id="row-mul"><span class="lbl">MULTIPLICADOR PUNTOS</span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <input type="range" id="mul" min="1" max="1000" value="1"><span class="state" id="mul-val">x1</span>
+        </span>
+      </div>
+      <div class="cheat-row" id="row-speed"><span class="lbl">VELOCIDAD DEL TIEMPO</span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <input type="range" id="speed" min="0" max="200" value="100"><span class="state" id="speed-val">1.0x</span>
+        </span>
+      </div>
+      <div class="cheat-row" id="row-das"><span class="lbl">DAS (mantener flecha)</span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <input type="range" id="das" min="0" max="300" value="170"><span class="state" id="das-val">170ms</span>
+        </span>
+      </div>
+      <div class="cheat-row" id="row-free"><span class="lbl">PIEZA LIBRE (elige la que quieras)</span><span class="state">OFF</span></div>
+      <div class="cheat-row" id="row-hold"><span class="lbl">HOLD INFINITO</span><span class="state">OFF</span></div>
+      <div class="cheat-row" id="row-xray"><span class="lbl">RAYOS X (ver 5 en vez de 3)</span><span class="state">OFF</span></div>
+      <div class="cheat-row" id="row-bomb"><span class="lbl">BOMBA (cada línea borra 3 filas extra)</span><span class="state">OFF</span></div>
+      <div id="piece-pick"></div>
+    </div>
+  </div>
+</div>
+<div style="position:fixed;top:16px;right:16px;z-index:9;display:flex;gap:8px;">
+  <button id="xmas-btn" style="background:var(--panel);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:13px;padding:8px 12px;border-radius:8px;cursor:pointer;">🎄 Navidad: ON</button>
+  <button id="music-btn" style="background:var(--panel);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:13px;padding:8px 12px;border-radius:8px;cursor:pointer;">🎵 Música: OFF</button>
+  <button id="yt-btn" style="background:var(--panel);border:1px solid var(--border);color:var(--text);font-family:inherit;font-size:13px;padding:8px 12px;border-radius:8px;cursor:pointer;">🎬 Online: OFF</button>
+</div>
+<div id="yt-host" style="position:fixed;bottom:16px;right:16px;z-index:9;width:320px;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;display:none;border:1px solid var(--border);"></div>
+<canvas id="snow"></canvas>
+<div id="candy"></div>
+<div id="hint">
+  <kbd>←</kbd><kbd>→</kbd> mover (mantén = DAS) · <kbd>Shift</kbd>+<kbd>←/→</kbd> paso doble ·
+  <kbd>↑</kbd> girar · <kbd>Shift</kbd>+<kbd>↑</kbd> girar al revés · <kbd>R</kbd> giro 180° ·
+  <kbd>↓</kbd> suave (+1/celda) · <kbd>ESPACIO</kbd> duro (+2/celda) · <kbd>X</kbd> hold<br>
+  <kbd>C</kbd> panel de cheats · con "pieza libre" ON: clic en una letra y <kbd>F</kbd> la fuerza como siguiente ·
+  <kbd>ENTER</kbd> reinicia
+</div>
+<div id="toast"></div>
+<div id="gameover">
+  <div class="big">GAME OVER</div>
+  <p id="go-score">Puntuación final: 0</p>
+  <p><kbd>ENTER</kbd> para reiniciar</p>
+</div>
+
+<script>
+(() => {
+"use strict";
+// ============ CONSTANTES ============
+const COLS = 10, ROWS = 20, CELL = 26;
+// Las 7 piezas originales del Tetris
+const PIECES = {
+  I: { shape: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], color: "#00e5ff" },
+  J: { shape: [[1,0,0],[1,1,1],[0,0,0]],                 color: "#3d7bf5" },
+  L: { shape: [[0,0,1],[1,1,1],[0,0,0]],                 color: "#ff9d2e" },
+  O: { shape: [[1,1],[1,1]],                              color: "#ffe92e" },
+  S: { shape: [[0,1,1],[1,1,0],[0,0,0]],                  color: "#2eff5e" },
+  T: { shape: [[0,1,0],[1,1,1],[0,0,0]],                  color: "#b04eff" },
+  Z: { shape: [[1,1,0],[0,1,1],[0,0,0]],                  color: "#ff3d3d" },
+};
+const POOL = Object.keys(PIECES);
+
+// ============ ESTADO ============
+let board, piece, nextQueue, hold, holdUsed, score, lines, level, over;
+let cheats = { god:false, mul:1, speed:1.0, free:false, holdInf:false, xray:false, bomb:false, dasDelay:170 };
+let bag = [];
+let pickQueue = null;
+const das = { dir: 0, mul: 1, t0: 0, steps: 0 };
+
+// ============ CANVAS ============
+const cv  = document.getElementById("board-canvas");
+const cx  = cv.getContext("2d");
+const hcv = document.getElementById("hold-canvas");
+const hx  = hcv.getContext("2d");
+const ncv = document.getElementById("next-canvas");
+const nx  = ncv.getContext("2d");
+
+// ============ LOGICA DE PIEZAS ============
+function bagRandom() {
+  if (!bag.length) {
+    bag = POOL.slice();
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+  }
+  return bag.pop();
+}
+function refillQueue() {
+  while (nextQueue.length < 6) nextQueue.push(bagRandom());
+}
+function emptyTop(s) {
+  let n = 0;
+  while (n < s.length - 1 && s[n].every(v => !v)) n++;
+  return n;
+}
+function spawn(type) {
+  const s = PIECES[type].shape;
+  return { type, shape: s, x: Math.floor((COLS - s[0].length) / 2), y: -emptyTop(s) };
+}
+function collides(p, dx, dy) {
+  for (let r = 0; r < p.shape.length; r++)
+    for (let c = 0; c < p.shape[r].length; c++) {
+      if (!p.shape[r][c]) continue;
+      const x = p.x + c + dx, y = p.y + r + dy;
+      if (x < 0 || x >= COLS || y >= ROWS) return true;
+      if (y >= 0 && board[y][x]) return true;
+    }
+  return false;
+}
+function move(dx, dy) {
+  if (!collides(piece, dx, dy)) { piece.x += dx; piece.y += dy; return true; }
+  return false;
+}
+// Rotaciones: horario, antihorario, 180° — con wall kicks
+function rotCW(s) {
+  const n = s.length, m = s[0].length;
+  const r = Array.from({length: m}, () => Array(n).fill(0));
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) r[j][m-1-i] = s[i][j];
+  return r;
+}
+function rotCCW(s) {
+  const n = s.length, m = s[0].length;
+  const r = Array.from({length: m}, () => Array(n).fill(0));
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) r[m-1-j][i] = s[i][j];
+  return r;
+}
+function rot180(s) { return s.map(row => row.slice().reverse()).reverse(); }
+function tryRotate(kind) {
+  const rot = kind === "cw" ? rotCW : kind === "ccw" ? rotCCW : rot180;
+  const cand = { ...piece, shape: rot(piece.shape) };
+  const kicks = kind === "180"
+    ? [[0,0],[-1,0],[1,0],[0,-1],[-2,0],[2,0]]
+    : [[0,0],[-1,0],[1,0],[0,-1]];
+  for (const [kx, ky] of kicks)
+    if (!collides(cand, kx, ky)) { cand.x += kx; cand.y += ky; piece = cand; return; }
+}
+function hardDrop() {
+  let d = 0;
+  while (move(0, 1)) d++;
+  if (d) { score += 2 * d * cheats.mul; updateHUD(); }
+  lock();
+}
+function softStep() {
+  if (move(0, 1)) { score += 1 * cheats.mul; updateHUD(); }
+  else lock();
+}
+function lock() {
+  let overflow = false;
+  piece.shape.forEach((row, r) => row.forEach((v, c) => {
+    if (!v) return;
+    const y = piece.y + r;
+    if (y < 0) overflow = true;
+    else board[y][piece.x + c] = piece.type;
+  }));
+  if (overflow) {
+    if (!cheats.god) { gameOver(); return; }
+    // GOD MODE: vaciar tope hasta que la pieza quepa
+    let g = 0;
+    while (overflow && g++ < ROWS) {
+      clearTopRow();
+      overflow = false;
+      piece.shape.forEach((row, r) => { if (row.some(v => v) && piece.y + r < 0) overflow = true; });
+    }
+    piece.shape.forEach((row, r) => row.forEach((v, c) => {
+      if (!v) return;
+      const y = piece.y + r;
+      if (y >= 0) board[y][piece.x + c] = piece.type;
+    }));
+    toast("GOD: tope vaciado, sigues jugando");
+  }
+  clearLines();
+  pullNext();
+  updateHUD();
+}
+function clearTopRow() {
+  board.shift();
+  board.push(Array(COLS).fill(null));
+}
+function clearLines() {
+  const toClear = [];
+  for (let r = 0; r < ROWS; r++) if (board[r].every(v => v)) toClear.push(r);
+  let cleared = toClear.length;
+  if (!cleared) return;
+  // CHEAT BOMBA: borra 3 filas extra por debajo
+  if (cheats.bomb) {
+    let extra = 0;
+    for (let r = ROWS - 1; r >= 0 && extra < 3; r--)
+      if (!toClear.includes(r)) { toClear.push(r); extra++; }
+  }
+  toClear.sort((a, b) => b - a).forEach(r => {
+    board.splice(r, 1);
+    board.unshift(Array(COLS).fill(null));
+  });
+  const base = [0, 100, 300, 500, 800][cleared] || 0;
+  score += base * cheats.mul * Math.max(1, level);
+  lines += cleared;
+  level = 1 + Math.floor(lines / 10);
+  if (cleared >= 4) toast(cleared + " LINES BOMB!");
+}
+function doHold() {
+  if (holdUsed && !cheats.holdInf) return;
+  const cur = piece.type;
+  if (hold) {
+    nextQueue.unshift(cur);
+    nextQueue.length = Math.min(nextQueue.length, 6);
+    hold = null;
+    piece = spawn(nextQueue.shift());
+    refillQueue();
+  } else {
+    hold = cur;
+  }
+  holdUsed = true;
+  afterSpawnCheck();
+}
+function pullNext() {
+  const type = nextQueue.shift();
+  refillQueue();
+  piece = spawn(type);
+  afterSpawnCheck();
+}
+function afterSpawnCheck() {
+  if (collides(piece, 0, 0)) {
+    if (cheats.god) {
+      let g = 0;
+      while (collides(piece, 0, 0) && g++ < ROWS) clearTopRow();
+    } else gameOver();
+  }
+}
+function forcePick() {
+  if (!pickQueue) return;
+  nextQueue.unshift(pickQueue);
+  nextQueue.length = Math.min(nextQueue.length, 6);
+  toast("siguiente pieza forzada: " + pickQueue);
+}
+// ============ NUEVO JUEGO ============
+function newGame() {
+  board = Array.from({length: ROWS}, () => Array(COLS).fill(null));
+  bag = [];
+  nextQueue = [];
+  refillQueue();
+  hold = null; holdUsed = false;
+  score = 0; lines = 0; level = 1; over = false;
+  pickQueue = null;
+  das.dir = 0; das.steps = 0;
+  acc = 0;
+  piece = spawn(nextQueue.shift());
+  refillQueue();
+  document.getElementById("gameover").classList.remove("show");
+  updateHUD();
+}
+function gameOver() {
+  over = true;
+  best = Math.max(best, score);
+  localStorage.setItem("tetris_best", best);
+  updateHUD();
+  document.getElementById("go-score").textContent = "Puntuación final: " + score.toLocaleString();
+  document.getElementById("gameover").classList.add("show");
+}
+// ============ RENDER ============
+function drawCell(ctx, x, y, color, cell) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2);
+  ctx.fillStyle = "rgba(255,255,255,0.25)";
+  ctx.fillRect(x * cell + 1, y * cell + 1, cell - 2, 3);
+}
+function drawMini(ctx, type, slotX, slotY, slotW, slotH, cell) {
+  const s = PIECES[type].shape;
+  const ox = slotX + Math.floor((slotW - s[0].length * cell) / 2) / cell;
+  const oy = slotY + Math.floor((slotH - s.length * cell) / 2) / cell;
+  s.forEach((row, r) => row.forEach((v, c) => {
+    if (v) drawCell(ctx, c + ox, r + oy, PIECES[type].color, cell);
+  }));
+}
+function drawGhost() {
+  if (!piece) return;
+  let gy = 0;
+  while (!collides(piece, 0, gy + 1)) gy++;
+  cx.globalAlpha = 0.18;
+  piece.shape.forEach((row, r) => row.forEach((v, c) => {
+    if (!v) return;
+    const y = piece.y + r + gy;
+    if (y >= 0) drawCell(cx, piece.x + c, y, PIECES[piece.type].color, CELL);
+  }));
+  cx.globalAlpha = 1;
+}
+function render() {
+  cx.clearRect(0, 0, cv.width, cv.height);
+  cx.strokeStyle = "rgba(255,255,255,0.04)";
+  for (let r = 0; r <= ROWS; r++) { cx.beginPath(); cx.moveTo(0, r * CELL); cx.lineTo(cv.width, r * CELL); cx.stroke(); }
+  for (let c = 0; c <= COLS; c++) { cx.beginPath(); cx.moveTo(c * CELL, 0); cx.lineTo(c * CELL, cv.height); cx.stroke(); }
+  board.forEach((row, r) => row.forEach((v, c) => {
+    if (v) drawCell(cx, c, r, PIECES[v].color, CELL);
+  }));
+  drawGhost();
+  if (piece) piece.shape.forEach((row, r) => row.forEach((v, c) => {
+    if (!v) return;
+    const y = piece.y + r;
+    if (y >= 0) drawCell(cx, piece.x + c, y, PIECES[piece.type].color, CELL);
+  }));
+  // hold
+  hx.clearRect(0, 0, hcv.width, hcv.height);
+  if (hold) drawMini(hx, hold, 0, 0, hcv.width, hcv.height, 18);
+  document.getElementById("hold-mod").textContent = holdUsed && !cheats.holdInf ? "(usado)" : "";
+  // next: 3 normales, 5 con rayos X
+  nx.clearRect(0, 0, ncv.width, ncv.height);
+  const show = cheats.xray ? 5 : 3;
+  for (let i = 0; i < Math.min(show, nextQueue.length); i++) {
+    const t = nextQueue[i];
+    if (t) drawMini(nx, t, 0, i * 72, ncv.width, 72, 18);
+  }
+  if (pickQueue) {
+    nx.fillStyle = "rgba(255,46,136,0.35)";
+    nx.fillRect(0, 0, 4, ncv.height);
+  }
+}
+// ============ HUD / TOAST ============
+let best = Number(localStorage.getItem("tetris_best") || 0);
+function updateHUD() {
+  document.getElementById("score").textContent = score.toLocaleString();
+  document.getElementById("lines").textContent = lines;
+  document.getElementById("level").textContent = level;
+  document.getElementById("best").textContent = Math.max(best, score).toLocaleString();
+}
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 1400);
+}
+// ============ DAS ============
+function setDir(d, now, mul) {
+  if (das.dir === d) return;
+  das.dir = d; das.mul = mul; das.t0 = now; das.steps = 0;
+  if (move(das.dir * das.mul, 0)) das.steps++;
+}
+function clearDir() { das.dir = 0; das.steps = 0; }
+function dasUpdate(now) {
+  if (!das.dir || over) return;
+  const delay = cheats.dasDelay, rep = 45;
+  const elapsed = now - das.t0;
+  const target = delay <= 0
+    ? Math.floor(elapsed / rep)
+    : (elapsed >= delay ? 1 + Math.floor((elapsed - delay) / rep) : 1);
+  while (das.steps < target && !over) {
+    if (move(das.dir * das.mul, 0)) das.steps++;
+    else break;
+  }
+}
+// ============ GAME LOOP ============
+const tickBase = 800;
+function gravity() {
+  const base = tickBase - Math.min(level - 1, 10) * 60;
+  if (cheats.speed === 0) return 5000;
+  return Math.min(5000, Math.max(40, base / cheats.speed));
+}
+let last = 0, acc = 0;
+function loop(t) {
+  requestAnimationFrame(loop);
+  if (over) { last = t; return; }
+  const dt = t - last; last = t;
+  dasUpdate(t);
+  acc += dt;
+  const g = gravity();
+  if (acc >= g) {
+    acc = 0;
+    if (!move(0, 1)) lock();
+  }
+  render();
+}
+// ============ INPUT ============
+document.addEventListener("keydown", e => {
+  const k = e.key;
+  if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(k)) e.preventDefault();
+  if (k === "c" || k === "C") { toggleCheatPanel(); return; }
+  if (over) {
+    if (k === "Enter") { newGame(); }
+    return;
+  }
+  const now = performance.now();
+  switch (k) {
+    case "ArrowLeft":  if (!e.repeat) setDir(-1, now, e.shiftKey ? 2 : 1); break;
+    case "ArrowRight": if (!e.repeat) setDir(1, now, e.shiftKey ? 2 : 1); break;
+    case "ArrowUp":    tryRotate(e.shiftKey ? "ccw" : "cw"); break;
+    case "ArrowDown":  softStep(); break;
+    case " ":          hardDrop(); break;
+    case "x": case "X": doHold(); break;
+    case "r": case "R": tryRotate("180"); break;
+    case "f": case "F": forcePick(); break;
+    default: return;
+  }
+  render();
+});
+document.addEventListener("keyup", e => {
+  if (e.key === "ArrowLeft" && das.dir < 0) clearDir();
+  if (e.key === "ArrowRight" && das.dir > 0) clearDir();
+});
+// ============ CHEAT PANEL ============
+function setRow(id, on) {
+  const row = document.getElementById(id);
+  row.classList.toggle("active", on);
+  const st = row.querySelector(".state");
+  if (st && !row.querySelector("input")) st.textContent = on ? "ON" : "OFF";
+}
+function toggleCheatPanel() {
+  const p = document.getElementById("cheat-panel");
+  p.classList.toggle("open");
+  document.getElementById("piece-pick").classList.toggle("open", cheats.free);
+}
+document.getElementById("row-god").onclick = () => {
+  cheats.god = !cheats.god; setRow("row-god", cheats.god);
+  toast(cheats.god ? "GOD MODE activado" : "GOD MODE desactivado");
+};
+document.getElementById("row-free").onclick = () => {
+  cheats.free = !cheats.free; setRow("row-free", cheats.free);
+  document.getElementById("piece-pick").classList.toggle("open", cheats.free);
+  pickQueue = null;
+};
+document.getElementById("row-hold").onclick = () => {
+  cheats.holdInf = !cheats.holdInf; setRow("row-hold", cheats.holdInf);
+};
+document.getElementById("row-xray").onclick = () => {
+  cheats.xray = !cheats.xray; setRow("row-xray", cheats.xray);
+};
+document.getElementById("row-bomb").onclick = () => {
+  cheats.bomb = !cheats.bomb; setRow("row-bomb", cheats.bomb);
+};
+document.getElementById("mul").oninput = e => {
+  cheats.mul = Number(e.target.value);
+  document.getElementById("mul-val").textContent = "x" + cheats.mul;
+};
+document.getElementById("speed").oninput = e => {
+  cheats.speed = Number(e.target.value) / 100;
+  document.getElementById("speed-val").textContent = cheats.speed.toFixed(1) + "x";
+};
+document.getElementById("das").oninput = e => {
+  cheats.dasDelay = Number(e.target.value);
+  document.getElementById("das-val").textContent = cheats.dasDelay ? cheats.dasDelay + "ms" : "INST";
+};
+// Pieza libre: generar selector con las 15 piezas
+(function buildPicker() {
+  const wrap = document.getElementById("piece-pick");
+  POOL.forEach(t => {
+    const el = document.createElement("div");
+    el.className = "ppick";
+    el.textContent = t;
+    el.style.color = PIECES[t].color;
+    el.addEventListener("click", () => {
+      pickQueue = t;
+      wrap.querySelectorAll(".ppick").forEach(x => x.classList.remove("sel"));
+      el.classList.add("sel");
+      toast("para forzar " + t + " pulsa F");
+    });
+    wrap.appendChild(el);
+  });
+})();
+// ============ DECORACIÓN NAVIDEÑA + MÚSICA ============
+// Nieve: copos cayendo sobre un canvas fijo
+(function snow() {
+  const sc = document.getElementById("snow");
+  const sctx = sc.getContext("2d");
+  let flakes = [];
+  function resize() { sc.width = innerWidth; sc.height = innerHeight; }
+  resize(); addEventListener("resize", resize);
+  for (let i = 0; i < 90; i++) flakes.push({
+    x: Math.random() * innerWidth,
+    y: Math.random() * innerHeight,
+    r: 1 + Math.random() * 2.5,
+    vy: 0.4 + Math.random() * 1.2,
+    sway: Math.random() * Math.PI * 2,
+    s: 0.5 + Math.random()
+  });
+  let snowOn = true;
+  (function tick() {
+    requestAnimationFrame(tick);
+    if (!snowOn) { sctx.clearRect(0, 0, sc.width, sc.height); return; }
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    sctx.fillStyle = "#fff";
+    for (const f of flakes) {
+      f.y += f.vy;
+      f.sway += 0.02 * f.s;
+      f.x += Math.sin(f.sway) * 0.4;
+      if (f.y > sc.height) { f.y = -5; f.x = Math.random() * sc.width; }
+      if (f.x > sc.width + 5) f.x = -5;
+      if (f.x < -5) f.x = sc.width + 5;
+      sctx.globalAlpha = 0.35 + 0.4 * f.s;
+      sctx.beginPath();
+      sctx.arc(f.x, f.y, f.r, 0, 7);
+      sctx.fill();
+    }
+    sctx.globalAlpha = 1;
+  })();
+  window.__snowOn = () => snowOn;
+  window.__snowToggle = v => { snowOn = v; };
+})();
+
+// Música navideña generada con Web Audio (sin archivos)
+const music = { ctx: null, timer: null, playing: false, node: null, master: null };
+// Motor de música fiable: contexto en el gesto del usuario, reverb ligera,
+// volumen audible. Jingle Bells con melodía + acordes suaves.
+// Corcheas (1 = media nota a 120 BPM). 0 = silencio.
+// "Jingle Bells" completo (4 frases), Do mayor, E4=64. Duración en corcheas.
+const MELODY = [
+  [64,2],[64,2],[64,2],
+  [64,2],[64,2],[64,2],
+  [67,2],[60,2],[62,2],[64,4],
+  [64,2],[64,2],[64,2],[67,2],[0,2],
+  [67,2],[64,2],[64,2],[64,2],[0,2],
+  [64,2],[62,2],[62,2],[64,2],[0,2],
+  [64,2],[64,2],[65,2],[64,2],[0,2]
+];
+// Bajo en caminata (tónicas siguiendo el armonio), corcheas sostenidas
+const BASS = [
+  [48,4],[43,4],[48,4],[48,4],
+  [43,4],[48,4],[47,4],[48,4],
+  [48,4],[43,4],[48,4],[45,4],
+  [48,4],[43,4],[48,4],
+  [43,2]
+];
+// Capa de acordes (tríadas suaves) que suena debajo de la melodía
+const CHORDS = [
+  [ [48,52,55], 8 ],
+  [ [43,47,50], 8 ],
+  [ [48,52,55], 8 ],
+  [ [43,47,50], 8 ],
+  [ [45,48,52], 8 ],
+  [ [43,47,50], 8 ],
+  [ [48,52,55], 8 ]
+];
+function musicNode(dest) {
+  // genera una nota suave (triangular + envolvente) conectada a un destino
+  return (ctx, note, dur, t, vol) => {
+    if (note <= 0) return;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const f = 440 * Math.pow(2, (note - 69) / 12);
+    o.type = "triangle";
+    o.frequency.value = f;
+    o.connect(g);
+    g.connect(dest);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.setValueAtTime(vol, t + dur * 0.6);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.95);
+    o.start(t);
+    o.stop(t + dur * 0.95 + 0.05);
+  };
+}
+async function startMusic() {
+  if (music.playing) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { toast("tu navegador no soporta audio"); return; }
+  // Crear/resumir el contexto DENTRO del gesto del usuario
+  music.ctx = music.ctx || new AC();
+  try { await music.ctx.resume(); } catch (e) {}
+  if (music.ctx.state !== "running") { toast("pulsa otra vez para activar el audio"); return; }
+  music.playing = true;
+  // volumen maestro: al apagarlo, TODAS las notas programadas se callan al instante
+  const master = music.ctx.createGain();
+  master.gain.value = 1;
+  master.connect(music.ctx.destination);
+  music.master = master;
+  music.node = musicNode(master);
+  const BPM = 120;
+  const UNIT = 60 / BPM / 2;
+  // total de la frase = lo más largo entre melodía, bajo y acordes
+  const len = a => a.reduce((s, e) => s + e[1] * UNIT, 0);
+  const total = Math.max(len(MELODY), len(BASS), len(CHORDS));
+  const start = ctx => ctx.currentTime + 0.08;
+  (function loopSong() {
+    if (!music.playing || !music.ctx) return;
+    const ctx = music.ctx;
+    const t0 = start(ctx);
+    // melodía principal
+    { let t = t0; for (const [n, dur] of MELODY) { const d = dur * UNIT; music.node(ctx, n, d, t, 0.35); t += d; } }
+    // bajo (transpuesto 12 semitonos abajo, suave)
+    { let t = t0; for (const [n, dur] of BASS) { const d = dur * UNIT; music.node(ctx, n - 12, d, t, 0.14); t += d; } }
+    // acordes (tríadas, muy suaves, a contratiempo)
+    { let t = t0; for (const [notes, dur] of CHORDS) { const d = dur * UNIT; notes.forEach(note => music.node(ctx, note - 12, d, t, 0.08)); t += d; } }
+    music.timer = setTimeout(loopSong, total * 1000);
+  })();
+}
+function stopMusic() {
+  music.playing = false;
+  clearTimeout(music.timer);
+  // cortar al instante lo que ya está sonando (notas programadas)
+  if (music.ctx && music.master) {
+    const now = music.ctx.currentTime;
+    music.master.gain.cancelScheduledValues(now);
+    music.master.gain.setValueAtTime(0.0001, now);
+  }
+}
+
+// ============ CONTROLES: Navidad y Música independientes ============
+let xmasOn = true, mOn = false;
+function updateXmasBtn() { document.getElementById("xmas-btn").textContent = "🎄 Navidad: " + (xmasOn ? "ON" : "OFF"); }
+function updateMusicBtn() { document.getElementById("music-btn").textContent = "🎵 Música: " + (mOn ? "ON" : "OFF"); }
+function setXmas(v) {
+  xmasOn = v;
+  document.getElementById("snow").style.display = v ? "block" : "none";
+  document.getElementById("candy").style.display = v ? "block" : "none";
+  window.__snowToggle(v);
+  updateXmasBtn();
+}
+function toggleXmas() { setXmas(!xmasOn); }
+function toggleMusic() {
+  mOn = !mOn;
+  if (mOn) startMusic(); else stopMusic();
+  updateMusicBtn();
+}
+document.getElementById("xmas-btn").onclick = toggleXmas;
+document.getElementById("music-btn").onclick = toggleMusic;
+document.addEventListener("keydown", e => {
+  if (e.key === "m" || e.key === "M") toggleMusic();
+  if (e.key === "n" || e.key === "N") toggleXmas();
+  if (e.key === "o" || e.key === "O") toggleYT();
+});
+
+// ============ MÚSICA ONLINE (YouTube embebido) ============
+// Requiere internet. Controla el reproductor via la API de IFrame.
+const YT_ID = "9r50PWGSan4";
+let ytOn = false, ytApiReady = false, ytPlayer = null;
+function loadYtApi() {
+  if (window.YT && window.YT.Player) { ytApiReady = true; if (ytOn) ensureYTPlayer(); return; }
+  if (document.getElementById("yt-api")) return;
+  window.onYouTubeIframeAPIReady = () => { ytApiReady = true; if (ytOn) ensureYTPlayer(); };
+  const tag = document.createElement("script");
+  tag.id = "yt-api";
+  tag.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(tag);
+}
+function ensureYTPlayer() {
+  const host = document.getElementById("yt-host");
+  host.style.display = "block";
+  if (!ytPlayer) {
+    // limpiar cualquier iframe anterior
+    host.innerHTML = "";
+    const div = document.createElement("div");
+    div.id = "yt-frame";
+    host.appendChild(div);
+    ytPlayer = new window.YT.Player("yt-frame", {
+      videoId: YT_ID,
+      playerVars: { autoplay: 0, controls: 1, playsinline: 1 },
+      events: { onReady: e => e.data.playVideo() }
+    });
+  }
+}
+function toggleYT() {
+  ytOn = !ytOn;
+  document.getElementById("yt-btn").textContent = "🎬 Online: " + (ytOn ? "ON" : "OFF");
+  const host = document.getElementById("yt-host");
+  if (ytOn) {
+    loadYtApi();                    // si la API ya está lista, crea el reproductor
+    if (ytApiReady) ensureYTPlayer();
+    host.style.display = "block";
+    if (ytPlayer) { try { ytPlayer.playVideo(); } catch (e) {} }  // reanudar si ya existía
+  } else {
+    try { if (ytPlayer) ytPlayer.pauseVideo(); } catch (e) {}
+    host.style.display = "none";
+  }
+}
+document.getElementById("yt-btn").onclick = toggleYT;
+// ============ ARRANQUE ============
+newGame();
+last = performance.now();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
